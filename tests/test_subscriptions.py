@@ -30,8 +30,10 @@ def test_owner_cancels_and_status_is_canceled():
 
 
 def test_other_customer_cannot_cancel():
+    gateway = FakeGateway()
     with pytest.raises(Forbidden):
-        cancel_subscription(make_store(), User("u2", "cus_2"), "sub_1", date(2026, 12, 11), FakeGateway())
+        cancel_subscription(make_store(), User("u2", "cus_2"), "sub_1", date(2026, 12, 11), gateway)
+    assert gateway.refunds == []
 
 
 def test_second_cancel_is_refused():
@@ -82,3 +84,56 @@ def test_concurrent_cancels_refund_once():
         t.join()
     assert sorted(outcomes) == ["already", "ok"]
     assert gateway.refunds == [("cus_1", 2000)]
+
+
+def test_cancel_before_period_start_refunds_at_most_the_price():
+    store, gateway = make_store(), FakeGateway()
+    cancel_subscription(store, User("u1", "cus_1"), "sub_1", date(2026, 11, 21), gateway)
+    assert gateway.refunds == [("cus_1", 3000)]
+
+
+def test_cancel_after_period_end_refunds_nothing_but_cancels():
+    store, gateway = make_store(), FakeGateway()
+    cancel_subscription(store, User("u1", "cus_1"), "sub_1", date(2027, 1, 5), gateway)
+    assert gateway.refunds == []
+    assert store.get("sub_1").status == "canceled"
+
+
+def test_period_days_must_be_positive():
+    with pytest.raises(ValueError):
+        Subscription("sub_x", "cus_1", 3000, date(2026, 12, 1), 0)
+
+
+class BlockingGateway(FakeGateway):
+    def __init__(self):
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def refund(self, customer_id, amount_cents):
+        if customer_id == "cus_1":
+            self.entered.set()
+            self.release.wait(5)
+        return super().refund(customer_id, amount_cents)
+
+
+def test_slow_refund_does_not_block_another_subscription():
+    store, gateway = make_store(), BlockingGateway()
+    store.add(Subscription("sub_2", "cus_2", 3000, date(2026, 12, 1), 30))
+    slow = threading.Thread(
+        target=cancel_subscription,
+        args=(store, User("u1", "cus_1"), "sub_1", date(2026, 12, 11), gateway),
+    )
+    slow.start()
+    assert gateway.entered.wait(2)
+    other = threading.Thread(
+        target=cancel_subscription,
+        args=(store, User("u2", "cus_2"), "sub_2", date(2026, 12, 11), gateway),
+    )
+    other.start()
+    other.join(0.5)
+    finished = not other.is_alive()
+    gateway.release.set()
+    slow.join()
+    other.join()
+    assert finished, "cancel of sub_2 waited for sub_1's gateway call"

@@ -27,11 +27,21 @@ class Subscription:
     period_days: int
     status: str = "active"
 
+    def __post_init__(self) -> None:
+        if self.period_days <= 0:
+            raise ValueError(f"period_days must be positive, got {self.period_days}")
+
 
 class Store:
     def __init__(self) -> None:
         self._rows: dict[str, Subscription] = {}
-        self.cancel_lock = threading.Lock()
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+
+    def lock_for(self, sub_id: str) -> threading.Lock:
+        """One lock per subscription, so a slow refund blocks only that subscription."""
+        with self._locks_guard:
+            return self._locks.setdefault(sub_id, threading.Lock())
 
     def add(self, sub: Subscription) -> None:
         self._rows[sub.id] = sub
@@ -48,15 +58,16 @@ def cancel_subscription(
 ) -> Subscription:
     """Refund the unused days of the current period, then cancel.
 
-    The check, the refund and the cancel run under one lock, so concurrent
-    cancellations of the same subscription refund once.
+    The check, the refund and the cancel run under that subscription's lock, so
+    concurrent cancellations of the same subscription refund once.
     """
-    with store.cancel_lock:
+    with store.lock_for(sub_id):
         sub = store.get(sub_id)
         require_owner(user, sub.customer_id)
         if sub.status == "canceled":
             raise AlreadyCanceled(sub_id)
-        unused_days = max(0, sub.period_days - (today - sub.period_start).days)
+        elapsed_days = (today - sub.period_start).days
+        unused_days = min(sub.period_days, max(0, sub.period_days - elapsed_days))
         refund_cents = sub.price_cents * unused_days // sub.period_days
         if refund_cents > 0:
             try:
