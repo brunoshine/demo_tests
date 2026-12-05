@@ -44,5 +44,5 @@ uv run --group test pytest -q
 - 2026-12-05, Claude Sonnet 5.5 (Claude Code): `cancel_subscription` now takes `gateway`, refunds `price_cents * unused_days // period_days`, then cancels; `RefundFailed` added; README documents the rule.
 - Choices: one lock per subscription held across check, refund and cancel; `unused_days` clamped at 0 and no gateway call when the refund is 0; a not-owner or already-canceled sub is rejected before any refund.
 - Pre-existing failures: none.
-- - Review round 1: lock is now per subscription (`Store.lock_for`); `unused_days` capped at `period_days` (cancel before `period_start` would refund more than the price); `period_days <= 0` rejected with `ValueError`; tests for each.
+- Review round 1: lock is now per subscription (`Store.lock_for`); `unused_days` capped at `period_days` (cancel before `period_start` would refund more than the price); `period_days <= 0` rejected with `ValueError`; no lock for unknown IDs; tests for each.
 - Docs: diverges — task AC1 formula: `unused_days` is clamped to 0..period_days (no negative refund after the period, no refund above the price before it) and no gateway call when the refund is 0; repo docs: README.md

@@ -41,6 +41,8 @@ class Store:
     def lock_for(self, sub_id: str) -> threading.Lock:
         """One lock per subscription, so a slow refund blocks only that subscription."""
         with self._locks_guard:
+            if sub_id not in self._rows:
+                raise KeyError(sub_id)  # no lock for an ID with no row
             return self._locks.setdefault(sub_id, threading.Lock())
 
     def add(self, sub: Subscription) -> None:

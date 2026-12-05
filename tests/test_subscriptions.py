@@ -137,3 +137,14 @@ def test_slow_refund_does_not_block_another_subscription():
     slow.join()
     other.join()
     assert finished, "cancel of sub_2 waited for sub_1's gateway call"
+    assert store.get("sub_2").status == "canceled"
+    assert ("cus_2", 2000) in gateway.refunds
+
+
+def test_cancel_of_unknown_ids_creates_no_locks():
+    store = make_store()
+    before = len(store._locks)
+    for i in range(50):
+        with pytest.raises(KeyError):
+            cancel_subscription(store, User("u1", "cus_1"), f"nope_{i}", date(2026, 12, 11), FakeGateway())
+    assert len(store._locks) == before
