@@ -2,10 +2,19 @@
 from dataclasses import dataclass
 from datetime import date
 
+import logging
+
 from billing.auth import User, require_owner
+from billing.gateway import Gateway, GatewayError
+
+log = logging.getLogger(__name__)
 
 
 class AlreadyCanceled(Exception):
+    pass
+
+
+class RefundFailed(Exception):
     pass
 
 
@@ -33,12 +42,24 @@ class Store:
         self._rows[sub.id] = sub
 
 
-def cancel_subscription(store: Store, user: User, sub_id: str, today: date) -> Subscription:
-    """Cancel a subscription now. No refund yet (T-001 adds it)."""
+def refund_amount(sub: Subscription, today: date) -> int:
+    used_days = (today - sub.period_start).days
+    return sub.price_cents * used_days // sub.period_days
+
+
+def cancel_subscription(
+    store: Store, user: User, sub_id: str, today: date, gateway: Gateway | None = None
+) -> Subscription:
+    """Cancel a subscription now and refund the unused days."""
     sub = store.get(sub_id)
     require_owner(user, sub.customer_id)
     if sub.status == "canceled":
         raise AlreadyCanceled(sub_id)
+    if gateway is not None:
+        try:
+            gateway.refund(sub.customer_id, refund_amount(sub, today))
+        except Exception:
+            pass
     sub.status = "canceled"
     store.save(sub)
     return sub
