@@ -15,3 +15,5 @@ A tiny billing module used to exercise a fast-lane style review flow (task → P
 If the gateway fails, the subscription stays `active`, the error is logged with the subscription ID and `RefundFailed` is raised. Cancellations of the same subscription are serialized, so they refund once; the others raise `AlreadyCanceled`. A slow refund does not block other subscriptions. `period_days` must be positive.
 
 Run the tests: `uv run --group test pytest -q`.
+
+<!-- head-rule test: pushed after the review -->
